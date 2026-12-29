@@ -429,6 +429,7 @@ int vbs_netekf_epoch(struct vbs_netekf *this, gtime_t time,
 	const obsd_t *master, int nm, const double *rs, const double *dts,
 	const obsd_t *aux, int na, const nav_t *nav,
 	const long *arc_master, const long *arc_aux) {
+	struct vbs_sigset now;
 	int i, s, b, k, nprep, used = 0, gate;
 	double dt;
 
@@ -436,9 +437,13 @@ int vbs_netekf_epoch(struct vbs_netekf *this, gtime_t time,
 	    arc_master == NULL || arc_aux == NULL)
 		return -1;
 
-	/* Log the baseline's common signal set once it is known (§4.3). */
-	if (this->sigset.n == 0)
-		vbs_sigset_common(master, nm, aux, na, this->opt.sys_mask, &this->sigset);
+	/*
+	 * Log the baseline's common signal set (§4.3). It only grows: the first epoch may be the
+	 * tail of a burst joined in the middle, with whole constellations missing from it, and a
+	 * band absent for a while must not come and go.
+	 */
+	vbs_sigset_common(master, nm, aux, na, this->opt.sys_mask, &now);
+	vbs_sigset_add(&this->sigset, &now);
 
 	dt = this->have_last ? fabs(timediff(time, this->last_time)) : 0.0;
 	time_update(this, dt);

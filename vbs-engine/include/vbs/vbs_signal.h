@@ -80,6 +80,9 @@ const char *vbs_signal_str(int sys, int band);
 int vbs_sigset_common(const obsd_t *a, int na, const obsd_t *b, int nb,
 	int sys_mask, struct vbs_sigset *out);
 
+/* Add to a set the signals of another it does not have yet; nothing is ever removed. */
+void vbs_sigset_add(struct vbs_sigset *this, const struct vbs_sigset *more);
+
 /*
  * Nominal carrier frequency of a (constellation, band digit) pair, in Hz, or 0 if that
  * constellation does not use that band.
