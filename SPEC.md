@@ -77,8 +77,10 @@ hysteresis (`--hysteresis-m`, default 300 m), measured past the boundary with th
    the first VBS epoch is ready it switches to the tile's 1005/1033/1230 and the synthesised
    observations. The rover sees one base change.
 4. A feed that stops delivering (`--stale-s`) is dropped from the live view, and every session
-   using it is re-formed from the remaining stations. A tile with no client for `--idle-s` is
-   closed.
+   using it is re-formed from the remaining stations. Once unused, its feed is closed and the
+   base is tried again by itself, after one minute, then at doubling delays of at most ten
+   minutes; it returns to the live view when it delivers. A tile with no client for `--idle-s`
+   is closed.
 
 ## 3. Processing pipeline (per tile, per epoch)
 

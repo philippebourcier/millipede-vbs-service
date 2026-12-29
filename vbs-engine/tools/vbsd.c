@@ -63,6 +63,8 @@
 #define MAXFEEDS	256
 #define REQBUF		2048
 #define MAXALLOW	16
+#define RETRY_MIN_S	60.0		/* first retry of a base marked down, after its feed closes */
+#define RETRY_MAX_S	600.0		/* the delay doubles up to this */
 
 static volatile sig_atomic_t stop, reload;
 
@@ -1090,6 +1092,7 @@ static void on_epoch(struct vbs_feed *feed, const obsd_t *obs, int n, void *arg)
 	}
 	d->bc.e[dp->fr->cache_idx].last_epoch_unix = dp->now;
 	d->bc.e[dp->fr->cache_idx].stream_ok = 1;
+	d->bc.e[dp->fr->cache_idx].retry_s = 0.0;
 	for (i = 0; i < MAXSESSIONS; i++) {
 		struct tilesess *ts = &d->sess[i];
 
@@ -1099,6 +1102,29 @@ static void on_epoch(struct vbs_feed *feed, const obsd_t *obs, int n, void *arg)
 			if (ts->feed[k] == dp->fr)
 				vbs_session_push(ts->sess, k, obs, n, dp->now);
 	}
+}
+
+/*
+ * A base marked down is out of every choice, so once its feed is closed nobody would open it
+ * again. Try it here, away from any session: the feed stays open for the connect grace, and the
+ * base returns to the live view only if it delivers. One base per call, the longest due first,
+ * so a caster coming back is not met by every base at once.
+ */
+static void retry_down_base(struct daemon *d, double now) {
+	struct feedref *fr;
+	int i, due = -1;
+
+	for (i = 0; i < d->bc.n; i++) {
+		const struct vbs_basecache_entry *e = &d->bc.e[i];
+
+		if (e->live && e->retry_at > 0.0 && now >= e->retry_at &&
+		    (due < 0 || e->retry_at < d->bc.e[due].retry_at))
+			due = i;
+	}
+	if (due < 0 || (fr = feed_get(d, due, now)) == NULL)
+		return;
+	d->bc.e[due].retry_at = 0.0;
+	feed_put(fr, now - d->feed_idle_s + d->connect_grace_s);
 }
 
 static void housekeeping(struct daemon *d, double now) {
@@ -1140,11 +1166,16 @@ static void housekeeping(struct daemon *d, double now) {
 		}
 		if (fr->refs <= 0 && now - fr->idle_since > d->feed_idle_s) {
 			logmsg("feed %s: idle, closed", fr->mp);
+			if (e->stream_ok < 0) {
+				e->retry_s = e->retry_s > 0.0 ? fmin(2.0 * e->retry_s, RETRY_MAX_S) : RETRY_MIN_S;
+				e->retry_at = now + e->retry_s;
+			}
 			vbs_feed_close(fr->feed);
 			free(fr->c2w);
 			memset(fr, 0, sizeof *fr);
 		}
 	}
+	retry_down_base(d, now);
 	/* sessions: rebuild on a lost base, retire when idle */
 	for (i = 0; i < MAXSESSIONS; i++) {
 		struct tilesess *ts = &d->sess[i];
