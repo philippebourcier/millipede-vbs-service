@@ -72,6 +72,7 @@ struct vbs_basecache_entry {
 	/* Runtime state, owned by the daemon: */
 	int stream_ok;			/* delivering epochs recently */
 	double last_epoch_unix;		/* wall time of the last epoch seen */
+	double retry_at, retry_s;	/* down and closed: when to try it again, and the delay used */
 };
 
 struct vbs_basecache {
