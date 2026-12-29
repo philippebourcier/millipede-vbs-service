@@ -1108,10 +1108,15 @@ static void housekeeping(struct daemon *d, double now) {
 	for (i = 0; i < d->nfeeds; i++) {
 		struct feedref *fr = &d->feeds[i];
 		struct vbs_basecache_entry *e;
+		struct vbs_feed_stats fst;
+		int seen;
 
 		if (fr->feed == NULL)
 			continue;
 		e = &d->bc.e[fr->cache_idx];
+		/* asked of the feed: the entry also remembers epochs from an earlier opening */
+		vbs_feed_get_stats(fr->feed, &fst);
+		seen = fst.last_epoch_unix > 0.0;
 		/*
 		 * The base's own 1005 against the registry. The sessions use the registry (the
 		 * coordinate the network publishes); a disagreement is either a stale registry or a
@@ -1132,10 +1137,10 @@ static void housekeeping(struct daemon *d, double now) {
 		}
 		if (vbs_feed_healthy(fr->feed, now)) {
 			e->stream_ok = 1;
-		} else if (e->last_epoch_unix > 0.0 || now - fr->opened > d->connect_grace_s) {
+		} else if (seen || now - fr->opened > d->connect_grace_s) {
 			if (e->stream_ok >= 0 && (e->stream_ok == 1 || e->last_epoch_unix == 0.0))
 				logmsg("feed %s: no epochs for %.0f s, marked down", fr->mp,
-				    e->last_epoch_unix > 0.0 ? now - e->last_epoch_unix : now - fr->opened);
+				    seen ? now - e->last_epoch_unix : now - fr->opened);
 			e->stream_ok = -1;	/* tried and failing */
 		}
 		if (fr->refs <= 0 && now - fr->idle_since > d->feed_idle_s) {
