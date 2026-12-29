@@ -356,10 +356,11 @@ static double dist_m(const double *a, const double *b) {
 /*
  * The base to pass through until the tile converges: the nearest one that is actually
  * delivering. Open feeds that are healthy come first (the cluster's own members are opening
- * anyway, so within a second or two one of them is); failing that, the nearest base the live
- * view still admits, opened now. The registry's `live` is an opinion -- a base can answer 404 on
- * the caster with `live: true` -- so a choice made from it alone is re-made every housekeeping
- * tick until the tile converges.
+ * anyway, so within a second or two one of them is), within the cluster radius: a feed open for
+ * a tile further away is of no use here. Failing that, the nearest base the live view still
+ * admits, opened now. The registry's `live` is an opinion -- a base can answer 404 on the
+ * caster with `live: true` -- so housekeeping makes the choice again when the base is silent,
+ * and while the tile's own feeds are opening, so that the nearest one ends up chosen.
  */
 static struct feedref *choose_passthrough(struct daemon *d, const double *xyz, double now,
     struct feedref *avoid) {
@@ -373,6 +374,8 @@ static struct feedref *choose_passthrough(struct daemon *d, const double *xyz, d
 		if (f->feed == NULL || f == avoid || !vbs_feed_healthy(f->feed, now))
 			continue;
 		dd = dist_m(xyz, d->bc.e[f->cache_idx].xyz);
+		if (dd > vbs_policy_cluster_radius_km() * 1000.0)
+			continue;
 		if (d->exclude_km > 0.0 && dd <= d->exclude_km * 1000.0)
 			continue;		/* hidden by the field test, as in a real gap */
 		if (best < 0 || dd < bestd) {
@@ -1148,23 +1151,25 @@ static void housekeeping(struct daemon *d, double now) {
 	/* sessions: rebuild on a lost base, retire when idle */
 	for (i = 0; i < MAXSESSIONS; i++) {
 		struct tilesess *ts = &d->sess[i];
-		int lost = 0;
+		int lost = 0, silent = 0;
 
 		if (!ts->active)
 			continue;
 		for (k = 0; k < ts->nsta; k++)
 			if (d->bc.e[ts->cache_idx[k]].stream_ok < 0)
 				lost++;
+		if (ts->pt != NULL)
+			silent = !vbs_feed_healthy(ts->pt->feed, now);
 		if (!vbs_session_converged(ts->sess) && ts->pt != NULL &&
-		    !vbs_feed_healthy(ts->pt->feed, now) && now - ts->pt->opened > 3.0) {
-			struct feedref *alt = choose_passthrough(d, ts->xyz, now, ts->pt);
+		    (silent ? now - ts->pt->opened > 3.0 : now - ts->created < d->connect_grace_s)) {
+			struct feedref *alt = choose_passthrough(d, ts->xyz, now, silent ? ts->pt : NULL);
 
 			if (alt != NULL && alt != ts->pt) {
 				unsigned char sm[1024];
 				int nn, j;
 
-				logmsg("tile %s: pass-through %s is silent, switching to %s", ts->name,
-				    ts->pt->mp, alt->mp);
+				logmsg("tile %s: pass-through %s is %s, switching to %s", ts->name,
+				    ts->pt->mp, silent ? "silent" : "not the nearest", alt->mp);
 				feed_put(ts->pt, now);
 				ts->pt = alt;
 				nn = vbs_feed_station_msgs(alt->feed, sm, sizeof sm);
