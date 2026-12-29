@@ -130,6 +130,18 @@ int vbs_sigset_common(const obsd_t *a, int na, const obsd_t *b, int nb,
 	return out->n;
 }
 
+void vbs_sigset_add(struct vbs_sigset *this, const struct vbs_sigset *more) {
+	int i, j;
+
+	for (i = 0; i < more->n; i++) {
+		for (j = 0; j < this->n; j++)
+			if (this->sig[j].sys == more->sig[i].sys && this->sig[j].band == more->sig[i].band)
+				break;
+		if (j == this->n && this->n < VBS_MAX_SIGNALS)
+			this->sig[this->n++] = more->sig[i];
+	}
+}
+
 int vbs_sigset_nbands(const struct vbs_sigset *this, int sys) {
 	int i, n = 0;
 

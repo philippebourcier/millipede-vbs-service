@@ -417,6 +417,7 @@ int vbs_netekf_station_arcs(const struct vbs_netekf *this, int sat, long *arc_ma
  * The common signal set the filter settled on for this baseline, and how many bands the
  * weakest constellation has -- §4.3 requires the per-baseline signal set to be determined
  * from the data and logged, because it is what selects dual- vs triple-frequency resolution.
+ * A band joins the set at the first epoch both ends deliver it, and stays.
  */
 const struct vbs_sigset *vbs_netekf_sigset(const struct vbs_netekf *this);
 
