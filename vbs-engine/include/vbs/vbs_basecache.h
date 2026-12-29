@@ -64,7 +64,8 @@ struct vbs_basecache_entry {
 	 * Not in the reference document, or refused by it. The coordinate rule (2026-10-02): a base
 	 * absent from the coordinate JSON is untrustworthy and is ignored by the VBS entirely --
 	 * no cluster, no density count, no "covered" verdict, no pass-through, no tile height.
-	 * Set by vbs_basecache_require_ref(); never cleared by stream state.
+	 * Set by vbs_basecache_require_ref(), and by vbs_basecache_merge() for a base gone from the
+	 * cache; never cleared by stream state.
 	 */
 	int untrusted;
 	int family;			/* VBS_FAM_* */
@@ -91,7 +92,7 @@ int vbs_basecache_find(const struct vbs_basecache *bc, const char *mp);
  * Merge a freshly loaded cache `nb` into the live `bc` without moving any index: sessions and
  * feeds hold indices into `bc`. Entries are updated in place by mountpoint -- coordinates,
  * frame, receiver, firmware, bands, family, liveness and where the coordinate came from -- and
- * new mountpoints are appended. An entry absent from `nb` stays, marked not live.
+ * new mountpoints are appended. An entry absent from `nb` stays, marked not live and untrusted.
  *
  * Apply any reference coordinates to `nb` BEFORE merging. The merge copies coordinates as
  * they are, so merging an un-repositioned `nb` would silently put every repositioned base back

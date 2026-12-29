@@ -126,6 +126,8 @@ struct feedref {
 	int c2w_logged;
 };
 
+#define MOVED_M		0.010		/* a reload moved a base by more: re-form the tiles using it */
+
 struct tilesess {
 	int active;
 	struct vbs_tile tile;
@@ -136,6 +138,7 @@ struct tilesess {
 	int nsta, master;
 	char mp[VBS_SESSION_MAXSTA][64];
 	int cache_idx[VBS_SESSION_MAXSTA];
+	double sta_xyz[VBS_SESSION_MAXSTA][3];	/* the coordinates the session was built on */
 	struct feedref *feed[VBS_SESSION_MAXSTA];
 	struct feedref *pt;		/* pass-through: the nearest live base, served until converged */
 	int family, dispersive, prefer_l2c, glonass, iono_sys;
@@ -370,7 +373,8 @@ static struct feedref *choose_passthrough(struct daemon *d, const double *xyz, d
 		struct feedref *f = &d->feeds[i];
 		double dd;
 
-		if (f->feed == NULL || f == avoid || !vbs_feed_healthy(f->feed, now))
+		if (f->feed == NULL || f == avoid || !vbs_feed_healthy(f->feed, now) ||
+		    d->bc.e[f->cache_idx].untrusted)
 			continue;
 		dd = dist_m(xyz, d->bc.e[f->cache_idx].xyz);
 		if (d->exclude_km > 0.0 && dd <= d->exclude_km * 1000.0)
@@ -632,6 +636,7 @@ static int session_build(struct daemon *d, struct tilesess *ts, const struct vbs
 		snprintf(ts->mp[k], sizeof ts->mp[k], "%s", e->mp);
 		snprintf(sta[k].name, sizeof sta[k].name, "%.31s", e->mp);
 		memcpy(sta[k].xyz, e->xyz, sizeof sta[k].xyz);
+		memcpy(ts->sta_xyz[k], e->xyz, sizeof ts->sta_xyz[k]);
 		snprintf(sta[k].rectype, sizeof sta[k].rectype, "%.31s", e->rec);
 		if ((ts->feed[k] = feed_get(d, ts->cache_idx[k], now)) == NULL) {
 			for (i = 0; i < k; i++)
@@ -1148,26 +1153,31 @@ static void housekeeping(struct daemon *d, double now) {
 	/* sessions: rebuild on a lost base, retire when idle */
 	for (i = 0; i < MAXSESSIONS; i++) {
 		struct tilesess *ts = &d->sess[i];
-		int lost = 0;
+		int lost = 0, conv;
 
 		if (!ts->active)
 			continue;
-		for (k = 0; k < ts->nsta; k++)
-			if (d->bc.e[ts->cache_idx[k]].stream_ok < 0)
+		for (k = 0; k < ts->nsta; k++) {
+			const struct vbs_basecache_entry *e = &d->bc.e[ts->cache_idx[k]];
+
+			/* down, or since a reload: gone from the files, or somewhere else */
+			if (e->stream_ok < 0 || e->untrusted || dist_m(e->xyz, ts->sta_xyz[k]) > MOVED_M)
 				lost++;
-		if (!vbs_session_converged(ts->sess) && ts->pt != NULL &&
-		    !vbs_feed_healthy(ts->pt->feed, now) && now - ts->pt->opened > 3.0) {
+		}
+		conv = vbs_session_converged(ts->sess);
+		if (ts->pt != NULL && (d->bc.e[ts->pt->cache_idx].untrusted ||
+		    (!conv && !vbs_feed_healthy(ts->pt->feed, now) && now - ts->pt->opened > 3.0))) {
 			struct feedref *alt = choose_passthrough(d, ts->xyz, now, ts->pt);
 
 			if (alt != NULL && alt != ts->pt) {
 				unsigned char sm[1024];
 				int nn, j;
 
-				logmsg("tile %s: pass-through %s is silent, switching to %s", ts->name,
+				logmsg("tile %s: pass-through %s is silent or gone, switching to %s", ts->name,
 				    ts->pt->mp, alt->mp);
 				feed_put(ts->pt, now);
 				ts->pt = alt;
-				nn = vbs_feed_station_msgs(alt->feed, sm, sizeof sm);
+				nn = conv ? 0 : vbs_feed_station_msgs(alt->feed, sm, sizeof sm);
 				for (j = 0; j < d->ncl && nn > 0; j++)
 					if (d->cl[j].fd >= 0 && d->cl[j].sess == ts && d->cl[j].state == 1)
 						send_all(&d->cl[j], sm, nn);
@@ -1180,7 +1190,7 @@ static void housekeeping(struct daemon *d, double now) {
 			struct vbs_tile tile = ts->tile;
 			int r, j;
 
-			logmsg("tile %s: %d base(s) down, re-forming the cluster", ts->name, lost);
+			logmsg("tile %s: %d base(s) down, gone or moved, re-forming the cluster", ts->name, lost);
 			r = session_build(d, &nts, &tile, &dec, now);
 			if (r == 1) {
 				/* swap in place: clients stay attached, the station id is the tile's */
@@ -1221,8 +1231,9 @@ static void housekeeping(struct daemon *d, double now) {
 
 /*
  * SIGHUP: re-read the cache. Sessions and feeds hold indices into it, so entries are updated
- * in place by mountpoint and new ones appended; a mountpoint that disappeared is marked not
- * live, and any session using it is re-formed by the next housekeeping. Indices never move.
+ * in place by mountpoint and new ones appended; a mountpoint that disappeared is marked
+ * untrusted, and any session using it, or a base that moved by more than MOVED_M, is re-formed
+ * by the next housekeeping. Indices never move.
  */
 static void reload_cache(struct daemon *d) {
 	struct vbs_basecache nb;
