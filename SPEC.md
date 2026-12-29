@@ -183,7 +183,11 @@ base; `examples/base_cache.json` is a complete small network.
 | `fw` | receiver firmware (RTCM 1033 string); empty means unknown |
 | `live` | the registry's opinion; overridden at run time by stream health |
 
-`SIGHUP` re-reads the cache (and re-applies the coordinate document) without dropping a rover.
+`SIGHUP` re-reads the cache (and re-applies the coordinate document) without dropping a rover
+that can still be served. A base gone from either file is untrusted at once (§4), and the tiles
+using it are re-formed without it; so are the tiles using a base that moved by more than 10 mm.
+Their rovers are back on pass-through until the tile converges again. A cache that is
+unreadable, or has no usable base in it, changes nothing.
 
 ### 5.2 Coordinate document (`--coords`)
 

@@ -273,6 +273,7 @@ int main(void) {
 		check(ad == 1 && k == 3 && live.n == 4 && live.e[k].live, "a new base is appended");
 		k = vbs_basecache_find(&live, "EX03");
 		check(go == 1 && !live.e[k].live, "a base gone from the file stays, not live");
+		check(live.e[k].untrusted, "and untrusted, so that a healthy stream does not bring it back");
 		check(!strcmp(live.generated, "t1"), "the generation stamp follows the file");
 		vbs_basecache_free(&fresh);
 

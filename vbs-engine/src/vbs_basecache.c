@@ -619,8 +619,10 @@ int vbs_basecache_merge(struct vbs_basecache *bc, const struct vbs_basecache *nb
 		}
 	}
 	for (i = 0; i < bc->n; i++)
-		if (!bc->e[i].live && vbs_basecache_find(nb, bc->e[i].mp) < 0)
+		if (vbs_basecache_find(nb, bc->e[i].mp) < 0) {
+			bc->e[i].untrusted = 1;	/* nobody vouches for it any more, whatever its stream says */
 			gone++;
+		}
 	memcpy(bc->generated, nb->generated, sizeof bc->generated);
 	if (n_updated)
 		*n_updated = updated;
