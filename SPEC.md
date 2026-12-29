@@ -73,7 +73,8 @@ hysteresis (`--hysteresis-m`, default 300 m), measured past the boundary with th
    needs. Feeds are shared between tiles.
 3. **Pass-through.** The network filters need about three minutes before the first correction
    passes its gate, and a rover must not sit on an empty stream. Until then the session relays
-   the nearest live base's own RTCM verbatim, which is exactly what NEAR would have sent. When
+   the nearest live base's own RTCM verbatim, which is exactly what NEAR would have sent. While
+   that base is still connecting, one already delivering within 120 km stands in for it. When
    the first VBS epoch is ready it switches to the tile's 1005/1033/1230 and the synthesised
    observations. The rover sees one base change.
 4. A feed that stops delivering (`--stale-s`) is dropped from the live view, and every session
